@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="IntentForge — private search. No tracking, no sponsored ranking. Queries leave via VPN/Tor so upstream engines never see your IP." />
+    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f9fafb" media="(prefers-color-scheme: light)" />
+    <title>IntentForge — Private Search</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Ctext x='16' y='23' font-size='18' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'%3EI%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <a class="skip-link" href="#results-region">Skip to results</a>
+
+    <header class="topbar">
+      <a class="brand" href="/" id="brandLink" aria-label="IntentForge home">
+        <span class="brand-mark" aria-hidden="true">I</span>
+        <span class="brand-name" translate="no">IntentForge</span>
+      </a>
+      <div class="search-wrap" id="searchWrap">
+        <form id="searchForm" role="search" class="search-form">
+          <label class="visually-hidden" for="q">Search</label>
+          <input
+            id="q"
+            name="q"
+            type="search"
+            role="combobox"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="search"
+            placeholder="Search privately…"
+            aria-describedby="searchHint"
+            aria-expanded="false"
+            aria-controls="searchDropdown"
+            aria-autocomplete="list"
+          />
+          <button type="button" id="clearSearchBtn" class="clear-search-btn" aria-label="Clear search" hidden>&times;</button>
+          <kbd class="search-kbd" id="searchKbd" aria-hidden="true" title="Press / to focus search">/</kbd>
+          <button type="submit" id="searchBtn" class="search-btn">Search</button>
+        </form>
+        <div id="searchDropdown" class="search-dropdown" role="region" aria-label="Search suggestions and operators" hidden></div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="shortcutsBtn" class="icon-btn icon-btn-sq" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        <button type="button" id="themeToggleBtn" class="icon-btn" aria-label="Toggle color theme" title="Toggle theme (System / Light / Dark)">Theme: Auto</button>
+        <button type="button" id="goalsNavBtn" class="goals-nav-btn" aria-label="Open Goals" aria-pressed="false">Goals</button>
+        <span class="privacy-seal" title="No analytics, no cookies, no trackers. Outbound queries leave via VPN/Tor so upstream engines never see your IP.">No tracking</span>
+      </div>
+      <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
+    </header>
+    <p id="searchHint" class="visually-hidden">Type a query and press Enter. Press slash to focus search, j and k to navigate results, question mark for keyboard shortcuts. You can use operators like site:example.com, filetype:pdf, after:2026-01-01, price:&lt;1000, or NOT:term.</p>
+
+    <div id="searchView">
+    <div class="hero-text" id="heroText">
+      <div class="hero-brand" aria-hidden="true">
+        <span class="brand-mark brand-mark-lg">I</span>
+        <span class="hero-brand-name" translate="no">IntentForge</span>
+      </div>
+      <h1>Search without being searched.</h1>
+      <p>Private results routed through VPN and Tor. No ads in your results, no ranking for sale — when a price is shown, we show where and when we saw it.</p>
+      <div id="heroSearchSlot" class="hero-search-slot"></div>
+      <div class="quick-examples" aria-label="Example searches">
+        <span class="quick-label">Try:</span>
+        <button type="button" class="example-chip" data-query="rust async runtime">rust async runtime</button>
+        <button type="button" class="example-chip" data-query="site:arxiv.org transformer attention filetype:pdf">arxiv PDFs</button>
+        <button type="button" class="example-chip" data-query="mechanical keyboard price:<10000">keyboard price:&lt;10000</button>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Search categories" id="tabList">
+      <button type="button" role="tab" data-tab="web" aria-selected="true">Web</button>
+      <button type="button" role="tab" data-tab="images" aria-selected="false" tabindex="-1">Images</button>
+      <button type="button" role="tab" data-tab="videos" aria-selected="false" tabindex="-1">Videos</button>
+      <button type="button" role="tab" data-tab="news" aria-selected="false" tabindex="-1">News</button>
+      <button type="button" role="tab" data-tab="shopping" aria-selected="false" tabindex="-1">Shopping</button>
+    </nav>
+
+    <details class="filters" id="filters">
+      <summary><span id="filtersSummaryLabel">Filters</span></summary>
+      <form id="filterForm" class="filter-form">
+        <label>
+          Time
+          <select id="timeFilter" name="time">
+            <option value="">Any time</option>
+            <option value="day">Past 24 hours</option>
+            <option value="week">Past week</option>
+            <option value="month">Past month</option>
+            <option value="year">Past year</option>
+          </select>
+        </label>
+        <label>
+          Site
+          <input id="siteFilter" name="site" type="text" inputmode="url" placeholder="example.com" autocomplete="off" />
+        </label>
+        <label>
+          File type
+          <select id="fileTypeFilter" name="filetype">
+            <option value="">Any</option>
+            <option value="pdf">PDF</option>
+            <option value="doc">DOC</option>
+            <option value="xls">XLS</option>
+            <option value="ppt">PPT</option>
+            <option value="txt">TXT</option>
+          </select>
+        </label>
+        <button type="submit" class="filter-apply">Apply filters</button>
+        <button type="button" id="filterClear" class="filter-clear">Clear</button>
+      </form>
+    </details>
+
+    <div id="activeFilters" class="active-filters" aria-label="Active filters" hidden></div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div id="notice"></div>
+    <section id="shoppingStrip" aria-label="Shopping results"></section>
+
+    <main id="results-region" tabindex="-1">
+      <div id="results"></div>
+      <div id="cards" class="cards-region"></div>
+    </main>
+
+    <nav id="pagination" class="pagination" aria-label="Result pages" hidden>
+      <button type="button" id="prevBtn">← Previous</button>
+      <span id="pageInfo" aria-live="polite"></span>
+      <button type="button" id="nextBtn">Next →</button>
+    </nav>
+
+    </div><!-- /searchView -->
+
+    <section id="goalsView" class="goals-view" hidden aria-label="Goals">
+      <div class="goals-head">
+        <button type="button" id="backToSearchBtn" class="btn-ghost">← Search</button>
+        <h2>Goals</h2>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-row">
+          <span id="userEmail" class="user-email" hidden></span>
+          <button type="button" id="signInBtn" class="btn-primary">Sign in with Google</button>
+          <button type="button" id="signOutBtn" class="btn-ghost" hidden>Sign out</button>
+        </div>
+        <p id="authNote" class="auth-note" role="status"></p>
+        <div id="claimBanner" class="claim-banner" hidden>
+          <span id="claimText"></span>
+          <button type="button" id="claimBtn" class="btn-primary">Save to my account</button>
+        </div>
+      </div>
+
+      <form id="goalForm" class="goal-form">
+        <label for="goalInput">What do you want to achieve?</label>
+        <div class="goal-form-row">
+          <input id="goalInput" name="goal" type="text" placeholder="e.g. learn Rust, build a web app…" autocomplete="off" />
+          <button type="submit" class="btn-primary">Create with questions</button>
+          <button type="button" id="quickBtn" class="btn-ghost">Quick roadmap</button>
+        </div>
+        <p class="goal-form-hint">Questions tailor the plan to you. Quick roadmap uses defaults (3-month timeline, 5–10 h/week).</p>
+      </form>
+
+      <p id="goalsStatus" class="status goals-status" role="status" aria-live="polite"></p>
+      <div id="questionsBox"></div>
+      <div id="roadmapBox"></div>
+
+      <h3 class="goals-h">My goals</h3>
+      <div id="myGoalsList"></div>
+
+      <div class="goals-h-row">
+        <h3 class="goals-h">Leaderboard</h3>
+        <button type="button" id="leaderboardBtn" class="btn-ghost">Refresh</button>
+      </div>
+      <div id="leaderboardList"></div>
+    </section>
+
+    <dialog id="imageLightbox" class="lightbox" aria-label="Image preview">
+      <div class="lightbox-inner">
+        <button type="button" id="lightboxClose" class="lightbox-close" aria-label="Close preview">&times;</button>
+        <img id="lightboxImg" src="" alt="" referrerpolicy="no-referrer" />
+        <div class="lightbox-meta">
+          <div class="lightbox-text">
+            <p id="lightboxTitle" class="lightbox-title"></p>
+            <p id="lightboxSource" class="lightbox-source"></p>
+          </div>
+          <a id="lightboxLink" class="btn-primary lightbox-link" href="#" target="_blank" rel="noopener noreferrer">Visit page</a>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="shortcutsDialog" class="shortcuts-dialog" aria-labelledby="shortcutsTitle">
+      <div class="shortcuts-inner">
+        <div class="shortcuts-head">
+          <h2 id="shortcutsTitle">Keyboard Shortcuts</h2>
+          <button type="button" id="shortcutsClose" class="lightbox-close shortcuts-close" aria-label="Close shortcuts">&times;</button>
+        </div>
+        <dl class="shortcuts-list">
+          <div class="shortcut-row"><dt><kbd>/</kbd> or <kbd>Ctrl+K</kbd></dt><dd>Focus search box</dd></div>
+          <div class="shortcut-row"><dt><kbd>j</kbd> / <kbd>↓</kbd></dt><dd>Next search result</dd></div>
+          <div class="shortcut-row"><dt><kbd>k</kbd> / <kbd>↑</kbd></dt><dd>Previous search result</dd></div>
+          <div class="shortcut-row"><dt><kbd>Enter</kbd></dt><dd>Open selected result</dd></div>
+          <div class="shortcut-row"><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Switch category tab (when tabs focused)</dd></div>
+          <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Clear selection, close dialog, or clear input</dd></div>
+          <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show this shortcut guide</dd></div>
+        </dl>
+        <p class="shortcuts-operators">Operators: <code>site:domain</code> · <code>filetype:pdf</code> · <code>after:YYYY-MM-DD</code> · <code>price:&lt;1000</code> · <code>NOT:term</code></p>
+      </div>
+    </dialog>
+
+    <button type="button" id="backToTopBtn" class="back-to-top" aria-label="Back to top" hidden>↑ Top</button>
+
+    <footer class="site-footer">
+      <p class="footer-disclosure"><strong>Affiliate disclosure:</strong> some shopping results are affiliate links. If you buy through them we may earn a commission at no extra cost to you — affiliate links never affect our rankings or the prices shown.</p>
+      <span translate="no">IntentForge</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>Queries route via VPN/Tor — upstream engines never see your IP</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span id="apiEndpoint"></span>
+    </footer>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

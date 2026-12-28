@@ -1,0 +1,222 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseState, toSearchParams, cleanSite, buildEffectiveQuery, hasFilters, defaultState,
+} from '../src/state.js';
+import {
+  escapeHtml, domainOf, formatPrice, resultCard, shoppingCard,
+  offerComparisons, intelligenceStrip, spellNotice,
+  highlightTerms, cleanSnippet, domainMonogram, urlBreadcrumb, activeFilterChips,
+  emptyState, skeletonImageGrid, searchDropdownContent,
+} from '../src/render.js';
+
+const TODAY = new Date(Date.UTC(2026, 11, 8)); // 2026-12-08
+
+test('parseState defaults and validates', () => {
+  assert.deepEqual(parseState(''), defaultState());
+  const s = parseState('?q=nebula&tab=images&offset=24&snapshot_id=abc&time=week&site=example.com&filetype=pdf');
+  assert.equal(s.q, 'nebula');
+  assert.equal(s.tab, 'images');
+  assert.equal(s.offset, 24);
+  assert.equal(s.snapshotId, 'abc');
+  assert.equal(s.time, 'week');
+  assert.equal(s.fileType, 'pdf');
+  assert.equal(parseState('?tab=bogus').tab, 'web');
+  assert.equal(parseState('?offset=-5').offset, 0);
+  assert.equal(parseState('?offset=abc').offset, 0);
+  assert.equal(parseState('?time=century').time, '');
+  assert.equal(parseState('?filetype=exe').fileType, '');
+});
+
+test('toSearchParams omits defaults and round-trips', () => {
+  assert.equal(toSearchParams(defaultState()).toString(), '');
+  const s = { q: 'a b', tab: 'news', offset: 48, snapshotId: 'x1', time: 'month', site: 'example.com', fileType: 'pdf' };
+  const back = parseState(`?${toSearchParams(s)}`);
+  assert.deepEqual(back, s);
+});
+
+test('cleanSite normalizes and rejects junk', () => {
+  assert.equal(cleanSite('https://www.Example.com/path?q=1'), 'example.com');
+  assert.equal(cleanSite('  example.com  '), 'example.com');
+  assert.equal(cleanSite('localhost'), '');
+  assert.equal(cleanSite('not a site'), '');
+  assert.equal(cleanSite(''), '');
+});
+
+test('buildEffectiveQuery injects operators', () => {
+  assert.equal(buildEffectiveQuery({ q: 'nebula photos' }, TODAY), 'nebula photos');
+  assert.equal(
+    buildEffectiveQuery({ q: 'nebula', site: 'https://nasa.gov/science', fileType: 'pdf' }, TODAY),
+    'nebula site:nasa.gov filetype:pdf',
+  );
+  assert.equal(
+    buildEffectiveQuery({ q: 'news', time: 'week' }, TODAY),
+    'news after:2026-12-01',
+  );
+  assert.equal(
+    buildEffectiveQuery({ q: 'news', time: 'day' }, TODAY),
+    'news after:2026-12-07',
+  );
+  assert.equal(hasFilters({ time: 'week' }), true);
+  assert.equal(hasFilters({ q: 'x' }), false);
+});
+
+test('escapeHtml neutralizes markup', () => {
+  assert.equal(escapeHtml('<script>alert("x")</script>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+  assert.equal(escapeHtml("a & b's"), 'a &amp; b&#39;s');
+});
+
+test('domainOf and formatPrice', () => {
+  assert.equal(domainOf('https://www.example.com/a?b=1'), 'example.com');
+  assert.equal(domainOf('not a url'), '');
+  assert.match(formatPrice(15000, 'INR'), /₹|INR/);
+  assert.match(formatPrice(19.99, 'USD'), /\$/);
+  assert.equal(formatPrice('free', 'USD'), '');
+});
+
+test('resultCard escapes title/content and shows source badges', () => {
+  const html = resultCard({
+    title: '<b>Evil</b> nebula',
+    url: 'https://example.com/nebula',
+    content: 'A <script>cloud</script> of gas',
+    sources: ['local', 'bing'],
+    published_date: '2026-12-01T00:00:00Z',
+  });
+  assert.ok(!html.includes('<b>Evil</b>'));
+  assert.ok(!html.includes('<script>'));
+  assert.match(html, /Local index/);
+  assert.match(html, /Bing/);
+  assert.match(html, /example\.com/);
+  assert.match(html, /target="_blank"/);
+});
+
+test('shoppingCard discloses affiliate only when present, with provenance', () => {
+  const base = {
+    title: 'iPhone 15 Pro',
+    url: 'https://shop.example/p1',
+    commerce: { source: 'json-ld', data: { name: 'iPhone 15 Pro 128GB', price: 99900, currency: 'INR', merchant: 'ExampleStore', availability: 'InStock' } },
+    commerce_provenance: { observed_at: 1765000000, source: 'fetched' },
+  };
+  const plain = shoppingCard(base);
+  assert.ok(!plain.includes('Affiliate link'));
+  assert.match(plain, /ExampleStore/);
+  assert.match(plain, /Price seen on the merchant page/);
+
+  const aff = shoppingCard({ ...base, affiliate: { url: 'https://aff.example/go?u=p1', disclosed: true } });
+  assert.match(aff, /Affiliate link/);
+  assert.match(aff, /aff\.example\/go/);
+
+  const snippet = shoppingCard({
+    ...base, affiliate: null,
+    commerce: { source: 'snippet_extracted', data: { price: 10, currency: 'USD', name: 'X' } },
+    commerce_provenance: { observed_at: null, source: 'snippet_extracted' },
+  });
+  assert.match(snippet, /Price from search snippet/);
+});
+
+test('offerComparisons never mixes currencies', () => {
+  const comps = [{
+    product_id: 'GTIN1',
+    mixed_observation_times: false,
+    offers: [
+      { merchant: 'A', price: 20000, currency: 'INR', observed_at: 100 },
+      { merchant: 'B', price: 198, currency: 'USD', observed_at: 100 },
+      { merchant: 'C', price: 15000, currency: 'INR', observed_at: 100 },
+    ],
+  }];
+  const html = offerComparisons(comps);
+  assert.match(html, /Compare prices/);
+  assert.match(html, /A/);
+  assert.match(html, /C/);
+  assert.ok(!html.includes('B'), 'single USD offer must not appear in a mixed listing');
+});
+
+test('spellNotice and intelligenceStrip communicate honestly', () => {
+  assert.equal(spellNotice({ query: 'receive', spell_corrected_query: 'receive' }), '');
+  assert.match(spellNotice({ query: 'recieve', spell_corrected_query: 'receive' }), /Showing results for/);
+  const strip = intelligenceStrip({
+    intent: 'informational', confidence: 0.87,
+    applied_constraints: ['site:example.com'],
+    ignored_constraints: ['after:2026-01-01'],
+    recall_gap_terms: ['unobtainium'],
+  });
+  assert.match(strip, /Intent:/);
+  assert.match(strip, /87%/);
+  assert.match(strip, /Filters applied/);
+  assert.match(strip, /Not applied/);
+  assert.match(strip, /no results mentioning/);
+  assert.equal(intelligenceStrip({}), '');
+});
+
+test('highlightTerms highlights query words while escaping HTML', () => {
+  const html = highlightTerms('A <script>nebula</script> of ionized gas', 'nebula site:nasa.gov');
+  assert.ok(!html.includes('<script>'));
+  assert.match(html, /<mark>nebula<\/mark>/);
+  assert.ok(!html.includes('<mark>site:nasa.gov</mark>'));
+  assert.equal(highlightTerms('Plain text', ''), 'Plain text');
+});
+
+test('domainMonogram and urlBreadcrumb format safely', () => {
+  const mono = domainMonogram('example.com');
+  assert.match(mono, /site-monogram/);
+  assert.match(mono, />E</);
+  assert.equal(domainMonogram(''), '');
+  assert.equal(urlBreadcrumb('https://www.nasa.gov/mission/webb/images'), 'nasa.gov › mission › webb › images');
+  assert.equal(urlBreadcrumb('https://example.com'), 'example.com');
+});
+
+test('activeFilterChips renders removable chips and clear-all when multiple', () => {
+  assert.equal(activeFilterChips({ time: '', site: '', fileType: '' }), '');
+  const one = activeFilterChips({ time: 'week', site: '', fileType: '' });
+  assert.match(one, /Time: Past week/);
+  assert.ok(!one.includes('Clear all'));
+  const many = activeFilterChips({ time: 'week', site: 'nasa.gov', fileType: 'pdf' });
+  assert.match(many, /Site: nasa\.gov/);
+  assert.match(many, /Type: PDF/);
+  assert.match(many, /Clear all/);
+});
+
+test('resultCard includes quick site filter and copy link actions', () => {
+  const html = resultCard({
+    title: 'Docs',
+    url: 'https://docs.example.com/guide',
+    content: 'Guide text',
+  });
+  assert.match(html, /data-filter-site="docs\.example\.com"/);
+  assert.match(html, /data-copy-url="https:\/\/docs\.example\.com\/guide"/);
+});
+
+test('emptyState renders contextual recovery actions', () => {
+  const plain = emptyState('xyz');
+  assert.ok(!plain.includes('Clear active filters'));
+  assert.ok(!plain.includes('Search Web instead'));
+
+  const filtered = emptyState('xyz', { hasActiveFilters: true, tab: 'images' });
+  assert.match(filtered, /data-clear-filter="all"/);
+  assert.match(filtered, /data-switch-tab="web"/);
+});
+
+test('searchDropdownContent filters history, escapes HTML, and renders operators', () => {
+  const html = searchDropdownContent(['<script>xss</script>', 'rust async', 'python typing'], 'rust');
+  assert.ok(!html.includes('<script>'));
+  assert.match(html, /data-history-query="rust async"/);
+  assert.ok(!html.includes('python typing'));
+  assert.match(html, /data-insert-op="site:"/);
+  assert.match(html, /data-insert-op="filetype:pdf"/);
+});
+
+test('highlightTerms respects word boundaries and cleanSnippet drops JSON-LD', () => {
+  const html = highlightTerms('Learn async and asynchronous Rust', 'async');
+  assert.match(html, /<mark>async<\/mark>/);
+  assert.match(html, /asynchronous/);
+  assert.ok(!html.includes('<mark>async</mark>hronous'));
+
+  assert.equal(cleanSnippet('{"@context":"https://schema.org","@type":"BlogPosting"}'), '');
+  assert.equal(cleanSnippet('{"@context":"https://schema.org","@type":"Article"} Real summary'), 'Real summary');
+  assert.equal(cleanSnippet('Normal plain snippet'), 'Normal plain snippet');
+});
+
+test('skeletonImageGrid renders requested number of skeleton tiles', () => {
+  const html = skeletonImageGrid(4);
+  assert.equal((html.match(/skeleton-media/g) || []).length, 4);
+});
