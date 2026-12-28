@@ -51,6 +51,20 @@ Pagination for Web/Shopping uses the gateway's `snapshot_id` stable paging
 (120s). All state lives in the URL (`?q=&tab=&offset=&snapshot_id=&time=&site=&filetype=`),
 so searches are shareable and Back/Forward work.
 
+## Deploy (Vercel)
+
+Static Vite build. `vercel.json` rewrites `/api/*` to
+`https://api.oxiverse.com/*` so the browser stays same-origin — the gateway
+sends no CORS headers. Set these in the Vercel project (Production):
+
+- `VITE_SUPABASE_URL` — Supabase project URL
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable/anon key
+
+Google sign-in also needs the Vercel origin added to the Supabase Google OAuth
+redirect allowlist. Without them the site still searches anonymously.
+
+Production: https://intentforge-prod.vercel.app
+
 ## Testing notes
 
 `npm test` covers URL state, filter→operator translation, HTML escaping,
