@@ -541,6 +541,23 @@ main:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; borde
   cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
 }
 .back-to-top:hover { border-color: var(--accent); color: var(--accent); }
+.site-footer .footer-links {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: center;
+  margin: 6px 0 2px;
+}
+.site-footer .footer-links a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.site-footer .footer-links a:hover,
+.site-footer .footer-links a:focus-visible {
+  color: var(--accent);
+}
 .site-footer .footer-disclosure {
   flex-basis: 100%;
   margin: 0 0 4px;

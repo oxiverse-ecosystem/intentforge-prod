@@ -1,0 +1,14 @@
+# robots.txt — IntentForge (search.oxiverse.com)
+# This is a search frontend, not a content site. There are no indexable
+# result pages: results are rendered client-side from the gateway API, so
+# there is nothing to crawl and no sitemap entries for individual queries.
+#
+# The sitemap below lists the site root only, deliberately.
+
+User-agent: *
+# No indexable pages exist: results render client-side from the gateway API.
+# Allow everything else (there is nothing to disallow), and never block the
+# API proxy that serves this app's own requests.
+Disallow: /api/
+
+Sitemap: https://search.oxiverse.com/sitemap.xml

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>IntentForge</ShortName>
+  <Description>Private search with no sponsored ranking.</Description>
+  <Url type="text/html" method="get" template="https://search.oxiverse.com/?q={searchTerms}&amp;tab=web"/>
+  <Url type="application/x-suggestions+html" method="get" template="https://search.oxiverse.com/?q={searchTerms}&amp;tab=web"/>
+  <Image width="64" height="64">data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Ctext x='16' y='23' font-size='18' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'%3EI%3C/text%3E%3C/svg%3E</Image>
+  <InputType>text</InputType>
+  <SearchForm>https://search.oxiverse.com/?q={searchTerms}&amp;tab=web</SearchForm>
+</OpenSearchDescription>

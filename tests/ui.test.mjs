@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   parseState, toSearchParams, cleanSite, buildEffectiveQuery, hasFilters, defaultState,
@@ -219,4 +220,42 @@ test('highlightTerms respects word boundaries and cleanSnippet drops JSON-LD', (
 test('skeletonImageGrid renders requested number of skeleton tiles', () => {
   const html = skeletonImageGrid(4);
   assert.equal((html.match(/skeleton-media/g) || []).length, 4);
+});
+
+test('static seo assets ship with the build and are not blocked', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+  const html = read('index.html');
+  // OG + Twitter cards present and point at the canonical origin.
+  assert.match(html, /property="og:title"/);
+  assert.match(html, /name="twitter:card"/);
+  assert.match(html, /rel="canonical" href="https:\/\/search\.oxiverse\.com\/"/);
+  // No analytics tags anywhere in the head — the site makes that claim.
+  assert.ok(!/googletagmanager|gtag\(|facebook\.net|sendBeacon/i.test(html));
+  // Search engines can find the OpenSearch descriptor.
+  assert.match(html, /rel="search"[^>]*opensearch\.xml/);
+
+  const robots = read('public/robots.txt');
+  assert.match(robots, /Sitemap: https:\/\/search\.oxiverse\.com\/sitemap\.xml/);
+  assert.ok(!/Disallow:\s*\/$/m.test(robots), 'robots.txt must not disallow the whole site');
+
+  const sitemap = read('public/sitemap.xml');
+  assert.match(sitemap, /<loc>https:\/\/search\.oxiverse\.com\/<\/loc>/);
+
+  const osd = read('public/opensearch.xml');
+  assert.match(osd, /OpenSearchDescription/);
+  assert.match(osd, /template="https:\/\/search\.oxiverse\.com\/\?q=\{searchTerms\}/);
+});
+
+test('footer carries working policy links (verified 200 on oxiverse.com)', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /class="footer-links"/);
+  // Only links that actually exist on oxiverse.com — /about and /contact 404.
+  for (const href of ['/privacy', '/terms', '/faq', '/license']) {
+    assert.ok(html.includes(`https://oxiverse.com${href}`), `missing footer link ${href}`);
+  }
+  assert.ok(html.includes('https://docs.oxiverse.com'));
+  // Must not point at routes that return 404.
+  assert.ok(!html.includes('https://oxiverse.com/about'));
+  assert.ok(!html.includes('https://oxiverse.com/contact"'));
 });
