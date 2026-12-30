@@ -102,6 +102,11 @@ export async function fetchJson(path, params = {}, { signal, timeoutMs = 45000, 
 export const searchFast = (q, limit = 10, opts) =>
   fetchJson('/search/fast', { q, limit }, opts);
 
+// Shopping tab endpoint. Returns the commercial result set (with commerce,
+// affiliate and offer_comparisons), already geo-filtered by the gateway.
+export const shopping = (q, { limit = 24, offset = 0, snapshotId } = {}, opts) =>
+  fetchJson('/shopping', { q, limit, offset, snapshot_id: snapshotId || undefined }, opts);
+
 export const search = (q, { limit = 24, offset = 0, snapshotId } = {}, opts) =>
   fetchJson('/search', { q, limit, offset, snapshot_id: snapshotId || undefined }, opts);
 

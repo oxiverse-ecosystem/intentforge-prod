@@ -307,15 +307,20 @@ function provenanceLine(r) {
 }
 
 export function shoppingCard(r) {
+  // /shopping returns unpriced merchant/web pages with commerce: null (e.g. ajio.com
+  // blocks HTML scraping), so fall back to the top-level price/currency the gateway
+  // also emits, then to a plain web-style card rather than a blank price.
   const data = (r.commerce && r.commerce.data) || {};
+  const price = data.price ?? r.price ?? null;
+  const currency = data.currency ?? r.currency ?? null;
   const url = resultTarget(r);
   const name = escapeHtml(data.name || r.title || domainOf(url));
-  const price = formatPrice(data.price, data.currency);
+  const priceText = formatPrice(price, currency);
   const img = safeUrl(data.image)
     ? `<img class="shop-img" src="${escapeHtml(data.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
     : `<span class="shop-img shop-img-empty" aria-hidden="true">${escapeHtml((domainOf(url) || '?').charAt(0).toUpperCase())}</span>`;
   const metaBits = [
-    data.merchant ? escapeHtml(data.merchant) : domainOf(url),
+    data.merchant ? escapeHtml(data.merchant) : domainOf(resultOrigin(r)),
     data.availability ? escapeHtml(data.availability) : '',
   ].filter(Boolean).join(' · ');
   const affiliate = hasAffiliate(r)
@@ -327,7 +332,7 @@ export function shoppingCard(r) {
       <span class="shop-body">
         <span class="shop-name">${name}</span>
         <span class="shop-meta">${escapeHtml(metaBits)}</span>
-        ${price ? `<span class="shop-price">${escapeHtml(price)}</span>` : ''}
+        ${priceText ? `<span class="shop-price">${escapeHtml(priceText)}</span>` : ''}
       </span>
     </a>
     <p class="shop-prov">${escapeHtml(provenanceLine(r))}</p>

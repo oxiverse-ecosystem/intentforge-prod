@@ -394,3 +394,43 @@ test('hasAffiliate follows disclosed/url presence', () => {
   assert.equal(hasAffiliate({ url: 'https://a.example', affiliate: { disclosed: true } }), true);
   assert.equal(hasAffiliate({ url: 'https://a.example', affiliate: { url: '', disclosed: false } }), false);
 });
+
+test('shoppingCard renders unpriced web/store cards when commerce is null', () => {
+  const unpriced = {
+    title: 'Buy Jeans for Men at Ajio',
+    url: 'https://www.ajio.com/s1/jeans',
+    affiliate: { url: 'https://track.vcommission.com/c?u=1', network: 'vCommission', disclosed: true },
+    commerce: null,
+  };
+  const h = shoppingCard(unpriced);
+  assert.ok(h.includes('href="https://track.vcommission.com/c?u=1"'), 'must still use tracked href');
+  assert.ok(!/class="shop-price"/.test(h), 'must not render a price when there is none');
+  const meta = (h.match(/shop-meta">([^<]*)</) || [])[1] || '';
+  assert.ok(/ajio\.com/.test(meta), `meta should show merchant, got "${meta}"`);
+  assert.ok(!/track\.vcommission/.test(meta), 'meta must not show the redirector');
+});
+
+test('shoppingCard prefers commerce.data over top-level price', () => {
+  const r = {
+    title: 'Jeans',
+    url: 'https://merchant.example/p',
+    price: 999,
+    currency: 'INR',
+    commerce: { data: { name: 'Jeans', price: 55, currency: 'USD', merchant: 'clubvest.com' } },
+  };
+  const h = shoppingCard(r);
+  assert.ok(/\$55\.00/.test(h), 'should prefer commerce.data.price/currency, got: ' + h.match(/shop-price">([^<]*)/)?.[1]);
+  assert.ok(!/999/.test(h), 'should not fall back to a worse top-level price');
+});
+
+test('shoppingCard falls back to top-level price when commerce.data lacks price', () => {
+  const r = {
+    title: 'Jeans',
+    url: 'https://merchant.example/p',
+    price: 2249,
+    currency: 'INR',
+    commerce: { data: { name: 'Jeans', merchant: 'digit.in' } },
+  };
+  const h = shoppingCard(r);
+  assert.ok(/2,?249/.test(h) || /2249/.test(h), 'should use top-level price');
+});

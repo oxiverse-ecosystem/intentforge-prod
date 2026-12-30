@@ -1,5 +1,5 @@
 import './style.css';
-import { searchFast, search, vertical, resolveApiBase } from './api.js';
+import { searchFast, search, shopping, vertical, resolveApiBase } from './api.js';
 import {
   parseState, toSearchParams, buildEffectiveQuery, cleanSite, hasFilters, TABS,
 } from './state.js';
@@ -384,15 +384,23 @@ async function runSearch({ resetOffset = true } = {}) {
       const page = Math.floor((state.offset || 0) / lastLimit) + 1;
 
       if (state.tab === 'shopping') {
-        const shop = full.shopping;
-        if (shop && Array.isArray(shop.results) && shop.results.length) {
-          els.results.innerHTML = `<div class="shop-grid">${shop.results.map(shoppingCard).join('')}</div>`;
+        // The Shopping tab always uses /shopping; /search's shopping strip is
+        // optional and null for many queries.
+        const shop = await shopping(effectiveQ, {
+          limit: lastLimit,
+          offset: state.offset || 0,
+          snapshotId: state.snapshotId,
+        }, { signal });
+        if (token !== runToken) return;
+        const shopResults = Array.isArray(shop.results) ? shop.results : [];
+        if (shopResults.length) {
+          els.results.innerHTML = `<div class="shop-grid">${shopResults.map(shoppingCard).join('')}</div>`;
           els.results.insertAdjacentHTML('beforeend', offerComparisons(shop.offer_comparisons));
-          setStatus(`Shopping results for “${state.q}”${total !== null ? ` · ${total} results` : ''}`);
+          setStatus(`Shopping results for “${state.q}” · ${shopResults.length} results`);
         } else {
-          els.results.innerHTML = '<p class="status shopping-fallback-note">No shoppable results with verified price facts for this query yet — showing web results instead.</p>'
-            + ((full.results || []).map((r) => resultCard(r, state.q)).join('') || emptyState(state.q, { hasActiveFilters: hasFilters(state), tab: state.tab }));
-          setStatus(`Web results for “${state.q}”${total !== null ? ` · ${total} results` : ''}`);
+          // Empty state only when /shopping itself returns nothing.
+          els.results.innerHTML = emptyState(state.q, { hasActiveFilters: hasFilters(state), tab: state.tab });
+          setStatus(`No shoppable results for “${state.q}”`);
         }
       } else {
         renderShoppingStrip(full.shopping);
