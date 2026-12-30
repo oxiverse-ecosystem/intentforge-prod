@@ -10,7 +10,8 @@ import {
   imageCard, videoCard, newsCard,
   highlightTerms, cleanSnippet, domainMonogram, urlBreadcrumb, activeFilterChips,
   emptyState, skeletonImageGrid, searchDropdownContent,
-  initResultLinkPreconnect, preconnectTo,
+  initResultLinkPreconnect, preconnectTo, preconnectResult,
+  resultOrigin, hasAffiliate,
 } from '../src/render.js';
 
 const TODAY = new Date(Date.UTC(2026, 11, 8)); // 2026-12-08
@@ -259,47 +260,59 @@ test('footer carries working policy links (verified on oxiverse.com)', () => {
   assert.ok(html.includes('https://docs.oxiverse.com'));
   assert.ok(html.includes('by Oxiverse Systems LLP'));
 });
-test('resultCard opens the tracked affiliate link when present, not the raw merchant URL', () => {
+test('resultCard links the tracked affiliate URL but shows the clean merchant domain', () => {
   const html = resultCard({
     title: 'Widget',
     url: 'https://merchant.example/clean/product',
-    affiliate: { url: 'https://track.example/click?u=abc123', disclosed: true },
+    affiliate: { url: 'https://track.example/click?u=abc123', network: 'vCommission', disclosed: true },
   });
-  assert.ok(html.includes('href="https://track.example/click?u=abc123"'), 'must use affiliate URL');
-  assert.ok(!html.includes('https://merchant.example/clean/product'), 'must not leak raw merchant URL as href');
+  assert.ok(html.includes('href="https://track.example/click?u=abc123"'), 'must use affiliate URL as href');
+  assert.ok(html.includes('merchant.example'), 'must show merchant domain');
+  assert.ok(!/result-domain">track\.example/.test(html), 'must not show redirector as the site');
+  assert.ok(html.includes('aff-disclosure'), 'must include disclosure');
+  assert.ok(html.includes('vCommission'), 'must name the affiliate network');
 });
 
-test('resultCard falls back to the clean URL when there is no affiliate link', () => {
+test('resultCard disclosure is omitted when there is no affiliate link', () => {
   const plain = resultCard({ title: 'Widget', url: 'https://merchant.example/clean/product' });
   assert.ok(plain.includes('href="https://merchant.example/clean/product"'));
-  assert.ok(!plain.includes('track.example'));
-
-  const nullAff = resultCard({ title: 'Widget', url: 'https://merchant.example/clean/product', affiliate: null });
-  assert.ok(nullAff.includes('href="https://merchant.example/clean/product"'));
-
-  const emptyAff = resultCard({ title: 'Widget', url: 'https://merchant.example/clean/product', affiliate: { url: '' } });
-  assert.ok(emptyAff.includes('href="https://merchant.example/clean/product"'));
+  assert.ok(!plain.includes('aff-disclosure'), 'no disclosure for organic results');
 });
 
-test('vertical cards (image/video/news) also use the affiliate link', () => {
-  const base = { title: 'Item', url: 'https://merchant.example/v/1', affiliate: { url: 'https://track.example/v?u=1' } };
-  assert.ok(imageCard(base).includes('href="https://track.example/v?u=1"'));
-  assert.ok(!imageCard(base).includes('merchant.example/v/1'));
-  assert.ok(videoCard(base).includes('href="https://track.example/v?u=1"'));
-  assert.ok(newsCard(base).includes('href="https://track.example/v?u=1"'));
-  assert.ok(!newsCard(base).includes('merchant.example/v/1'));
+test('vertical cards show the merchant domain and disclose when affiliate present', () => {
+  const r = {
+    title: 'Item',
+    url: 'https://merchant.example/v/1',
+    affiliate: { url: 'https://track.example/v?u=1', network: 'Cuelinks', disclosed: true },
+  };
+  for (const fn of [imageCard, videoCard, newsCard]) {
+    const h = fn(r);
+    assert.ok(h.includes('href="https://track.example/v?u=1"'), `${fn.name} must use affiliate href`);
+    assert.ok(/merchant\.example/.test(h), `${fn.name} must show merchant domain`);
+    assert.ok(/aff-disclosure/.test(h), `${fn.name} must disclose`);
+  }
 });
 
-test('resultTarget prefers affiliate.url and never returns a non-http scheme', () => {
-  assert.equal(resultTarget({ url: 'https://a.example', affiliate: { url: 'https://b.example/t' } }), 'https://b.example/t');
-  assert.equal(resultTarget({ url: 'https://a.example' }), 'https://a.example');
-  assert.equal(resultTarget({ url: 'https://a.example', affiliate: { url: 'javascript:alert(1)' } }), 'https://a.example');
-  assert.equal(resultTarget({ url: 'not-a-url' }), '');
-  assert.equal(resultTarget(null), '');
-  assert.equal(resultTarget({}), '');
+test('preconnectResult warms the affiliate host and the merchant host', () => {
+  const made = [];
+  const origDoc = globalThis.document;
+  globalThis.document = {
+    head: { appendChild: (el) => made.push(el) },
+    createElement: (tag) => ({ tag, rel: '', href: '', crossOrigin: '' }),
+    addEventListener: () => {},
+  };
+  try {
+    preconnectResult({ url: 'https://merchant.example/p', affiliate: { url: 'https://track.example/t' } });
+    assert.deepEqual(made.map((l) => l.href), [
+      'https://track.example',
+      'https://merchant.example',
+    ]);
+  } finally {
+    globalThis.document = origDoc;
+  }
 });
 
-test('preconnectTo dedupes per origin and refuses non-http schemes', () => {
+test('preconnectTo dedupes per origin, refuses non-http schemes, and omits crossorigin', () => {
   const made = [];
   const origDoc = globalThis.document;
   globalThis.document = {
@@ -316,7 +329,7 @@ test('preconnectTo dedupes per origin and refuses non-http schemes', () => {
     preconnectTo('');
     assert.equal(made.length, 2, 'expected two deduped origins, got ' + made.length);
     assert.ok(made.every((l) => l.rel === 'preconnect'));
-    assert.ok(made.every((l) => l.crossOrigin === 'anonymous'));
+    assert.ok(made.every((l) => !l.crossOrigin), 'must not use crossorigin: a click is a plain top-level navigation');
     assert.deepEqual(made.map((l) => l.href), [
       'https://track.vcommission.com',
       'http://merchant.example',
@@ -348,11 +361,36 @@ test('initResultLinkPreconnect wires delegated hover/touch handlers', () => {
       el.closest = () => el;
       return { target: el };
     };
-    listeners.mouseover.forEach((fn) => fn(anchor('https://merchant.example/p1')));
-    listeners.touchstart.forEach((fn) => fn(anchor('https://merchant.example/p1')));
+    listeners.mouseover.forEach((fn) => fn(anchor('https://warm-origin.example/p1')));
+    listeners.touchstart.forEach((fn) => fn(anchor('https://warm-origin.example/p1')));
     assert.equal(made.length, 1, 'expected one preconnect, got ' + made.length);
-    assert.equal(made[0].href, 'https://merchant.example');
+    assert.equal(made[0].href, 'https://warm-origin.example');
+    assert.equal(made[0].href, 'https://warm-origin.example');
   } finally {
     globalThis.document = origDoc;
   }
+});
+
+test('resultTarget prefers affiliate.url and never returns a non-http scheme', () => {
+  assert.equal(resultTarget({ url: 'https://a.example', affiliate: { url: 'https://b.example/t' } }), 'https://b.example/t');
+  assert.equal(resultTarget({ url: 'https://a.example' }), 'https://a.example');
+  assert.equal(resultTarget({ url: 'https://a.example', affiliate: { url: 'javascript:alert(1)' } }), 'https://a.example');
+  assert.equal(resultTarget({ url: 'not-a-url' }), '');
+  assert.equal(resultTarget(null), '');
+  assert.equal(resultTarget({}), '');
+});
+
+test('resultOrigin always reports the merchant, never the redirector', () => {
+  assert.equal(resultOrigin({ url: 'https://merchant.example/p', affiliate: { url: 'https://track.example/t' } }), 'https://merchant.example/p');
+  assert.equal(resultOrigin({ url: 'https://merchant.example/p' }), 'https://merchant.example/p');
+  assert.equal(resultOrigin({ affiliate: { url: 'https://track.example/t' } }), 'https://track.example/t');
+  assert.equal(resultOrigin(null), '');
+});
+
+test('hasAffiliate follows disclosed/url presence', () => {
+  assert.equal(hasAffiliate({ url: 'https://a.example' }), false);
+  assert.equal(hasAffiliate({ url: 'https://a.example', affiliate: null }), false);
+  assert.equal(hasAffiliate({ url: 'https://a.example', affiliate: { url: 'https://b.example/t' } }), true);
+  assert.equal(hasAffiliate({ url: 'https://a.example', affiliate: { disclosed: true } }), true);
+  assert.equal(hasAffiliate({ url: 'https://a.example', affiliate: { url: '', disclosed: false } }), false);
 });

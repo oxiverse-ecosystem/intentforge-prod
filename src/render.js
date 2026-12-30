@@ -177,9 +177,9 @@ export function preconnectTo(url) {
   const link = document.createElement('link');
   link.rel = 'preconnect';
   link.href = origin;
-  // crossorigin because the resulting request is CORS-enabled (cross-origin
-  // window/redirect). Omitting it would make the hint useless for that fetch.
-  link.crossOrigin = 'anonymous';
+  // No crossorigin: clicking an <a href> is a non-CORS top-level navigation,
+  // which reuses the un-credentialed socket pool. crossorigin="anonymous" would
+  // open a separate CORS pool the click would never reuse.
   document.head.appendChild(link);
 }
 
@@ -188,6 +188,14 @@ export function preconnectTo(url) {
  * first render. Delegated, so dynamically inserted cards work without rebinding.
  * Only https/http origins are preconnected; dedupe keeps the <head> small.
  */
+export function preconnectResult(r) {
+  if (!r || typeof r !== 'object') return;
+  // Warm the redirector up front, since every affiliate click goes through it.
+  if (r.affiliate && typeof r.affiliate === 'object') preconnectTo(r.affiliate.url);
+  // And the merchant, in case the click goes direct or the affiliate link 404s.
+  preconnectTo(r.url);
+}
+
 export function initResultLinkPreconnect() {
   if (typeof document === 'undefined') return;
   const wire = (e) => {
@@ -204,13 +212,32 @@ export function resultTarget(r) {
   return safeUrl(tracked) || safeUrl(r.url);
 }
 
+/**
+ * Display/identity origin for a result. Always the merchant (r.url), never the
+ * redirector: showing the affiliate domain as the site would misrepresent where
+ * the user is going. Falls back to the resolved link only if no clean URL.
+ */
+export function resultOrigin(r) {
+  if (!r || typeof r !== 'object') return '';
+  return safeUrl(r.url) || resultTarget(r);
+}
+
+/** True when the result carries a disclosed affiliate/tracked link. */
+export function hasAffiliate(r) {
+  if (!r || typeof r !== 'object' || !r.affiliate || typeof r.affiliate !== 'object') return false;
+  return !!(r.affiliate.url || r.affiliate.disclosed);
+}
+
 export function resultCard(r, query = '') {
   const url = resultTarget(r);
-  const title = escapeHtml(r.title || domainOf(url) || url);
-  const domain = domainOf(url);
-  const breadcrumb = urlBreadcrumb(url) || domain;
+  const domain = domainOf(resultOrigin(r));
+  const title = escapeHtml(r.title || domain || url);
+  const breadcrumb = urlBreadcrumb(resultOrigin(r)) || domain;
   const date = formatDate(r.published_date || r.published_at);
   const snippetHtml = highlightTerms(cleanSnippet(r.content || r.description || ''), query);
+  const affiliate = hasAffiliate(r)
+    ? `<p class="aff-disclosure">Affiliate link${r.affiliate.network ? ` via ${escapeHtml(r.affiliate.network)}` : ''} — we may earn a commission if you buy. Ranking is never influenced by it.</p>`
+    : '';
   const meta = [
     breadcrumb ? `<span class="result-domain">${escapeHtml(breadcrumb)}</span>` : '',
     date ? `<span class="result-date">${escapeHtml(date)}</span>` : '',
@@ -224,6 +251,7 @@ export function resultCard(r, query = '') {
     ${actions ? `<div class="result-actions">${actions}</div>` : ''}
     <h3 class="result-title"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a></h3>
     ${snippetHtml ? `<p class="result-snippet">${snippetHtml}</p>` : ''}
+    ${affiliate}
   </article>`;
 }
 
@@ -290,8 +318,8 @@ export function shoppingCard(r) {
     data.merchant ? escapeHtml(data.merchant) : domainOf(url),
     data.availability ? escapeHtml(data.availability) : '',
   ].filter(Boolean).join(' · ');
-  const affiliate = r.affiliate && typeof r.affiliate === 'object' && (r.affiliate.url || r.affiliate.disclosed)
-    ? '<p class="aff-disclosure">Affiliate link — we may earn a commission if you buy. Ranking is never influenced by it.</p>'
+  const affiliate = hasAffiliate(r)
+    ? `<p class="aff-disclosure">Affiliate link${r.affiliate.network ? ` via ${escapeHtml(r.affiliate.network)}` : ''} — we may earn a commission if you buy. Ranking is never influenced by it.</p>`
     : '';
   return `<article class="shop-card">
     <a class="shop-main" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer sponsored">
@@ -348,8 +376,9 @@ export function offerComparisons(comps) {
 export function imageCard(r) {
   const url = resultTarget(r);
   const img = safeUrl(r.thumbnail_url || r.image_url);
-  const title = r.title || domainOf(url);
-  const domain = domainOf(url);
+  const domain = domainOf(resultOrigin(r));
+  const title = r.title || domain;
+  const disclosure = hasAffiliate(r) ? '<p class="aff-disclosure">Affiliate link — we may earn a commission if you buy.</p>' : '';
   const letter = escapeHtml((domain || title || '?').charAt(0).toUpperCase());
   const thumb = img
     ? `<span class="media-thumb-wrap"><img src="${escapeHtml(img)}" alt="${escapeHtml(r.title || '')}" loading="lazy" referrerpolicy="no-referrer" data-img-fallback="${letter}" /></span>`
@@ -360,13 +389,15 @@ export function imageCard(r) {
       <figcaption><span class="media-title">${escapeHtml(title)}</span>
       <span class="media-meta">${escapeHtml(domain)}${r.source ? ` · ${escapeHtml(r.source)}` : ''}</span></figcaption>
     </a>
+    ${disclosure}
   </figure>`;
 }
 
 export function videoCard(r, query = '') {
   const url = resultTarget(r);
   const img = safeUrl(r.thumbnail || r.thumbnail_url);
-  const domain = domainOf(url);
+  const domain = domainOf(resultOrigin(r));
+  const disclosure = hasAffiliate(r) ? '<p class="aff-disclosure">Affiliate link — we may earn a commission if you buy.</p>' : '';
   const snippetHtml = highlightTerms(cleanSnippet(r.description || ''), query);
   const thumb = img
     ? `<a class="video-thumb" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-img-fallback="▶" /></a>`
@@ -377,19 +408,22 @@ export function videoCard(r, query = '') {
       <p class="result-meta result-source-row">${domainMonogram(domain)}<span class="result-domain">${escapeHtml(domain)}</span>${r.source ? ` <span class="badge badge-source">${escapeHtml(r.source)}</span>` : ''}</p>
       <h3 class="result-title"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.title || domain)}</a></h3>
       ${snippetHtml ? `<p class="result-snippet">${snippetHtml}</p>` : ''}
+      ${disclosure}
     </div>
   </article>`;
 }
 
 export function newsCard(r, query = '') {
   const url = resultTarget(r);
-  const domain = domainOf(url);
+  const domain = domainOf(resultOrigin(r));
+  const disclosure = hasAffiliate(r) ? '<p class="aff-disclosure">Affiliate link — we may earn a commission if you buy.</p>' : '';
   const date = formatDate(r.published_at || r.published_date);
   const snippetHtml = highlightTerms(cleanSnippet(r.description || ''), query);
   return `<article class="result-card" tabindex="-1">
     <p class="result-meta result-source-row">${domainMonogram(domain)}${domain ? `<span class="result-domain">${escapeHtml(domain)}</span>` : ''}${date ? `<span class="result-date">${escapeHtml(date)}</span>` : ''}${r.source ? ` <span class="badge badge-source">${escapeHtml(r.source)}</span>` : ''}</p>
     <h3 class="result-title"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.title || domain)}</a></h3>
     ${snippetHtml ? `<p class="result-snippet">${snippetHtml}</p>` : ''}
+    ${disclosure}
   </article>`;
 }
 

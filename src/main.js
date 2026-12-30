@@ -6,7 +6,7 @@ import {
 import {
   resultCard, shoppingCard, offerComparisons, imageCard, videoCard, newsCard,
   spellNotice, intelligenceStrip, skeletonCards, skeletonImageGrid, errorState,
-  emptyState, activeFilterChips, searchDropdownContent, initResultLinkPreconnect,
+  emptyState, activeFilterChips, searchDropdownContent, initResultLinkPreconnect, preconnectResult,
 } from './render.js';
 // Goals/auth (incl. supabase-js) loads lazily in init below so search
 // stays interactive without waiting on the auth bundle.
@@ -396,6 +396,7 @@ async function runSearch({ resetOffset = true } = {}) {
         }
       } else {
         renderShoppingStrip(full.shopping);
+        if (full.results && full.results.length) full.results.forEach(preconnectResult);
         els.results.innerHTML = (full.results && full.results.length)
           ? full.results.map((r) => resultCard(r, state.q)).join('')
           : emptyState(state.q, { hasActiveFilters: hasFilters(state), tab: state.tab });
