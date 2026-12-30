@@ -5,8 +5,9 @@ import {
   parseState, toSearchParams, cleanSite, buildEffectiveQuery, hasFilters, defaultState,
 } from '../src/state.js';
 import {
-  escapeHtml, domainOf, formatPrice, resultCard, shoppingCard,
+  escapeHtml, domainOf, formatPrice, resultCard, shoppingCard, resultTarget,
   offerComparisons, intelligenceStrip, spellNotice,
+  imageCard, videoCard, newsCard,
   highlightTerms, cleanSnippet, domainMonogram, urlBreadcrumb, activeFilterChips,
   emptyState, skeletonImageGrid, searchDropdownContent,
 } from '../src/render.js';
@@ -247,15 +248,53 @@ test('static seo assets ship with the build and are not blocked', () => {
   assert.match(osd, /template="https:\/\/search\.oxiverse\.com\/\?q=\{searchTerms\}/);
 });
 
-test('footer carries working policy links (verified 200 on oxiverse.com)', () => {
+test('footer carries working policy links (verified on oxiverse.com)', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /class="footer-links"/);
-  // Only links that actually exist on oxiverse.com — /about and /contact 404.
-  for (const href of ['/privacy', '/terms', '/faq', '/license']) {
+  // Every footer target is a live page on oxiverse.com.
+  for (const href of ['/privacy', '/terms', '/faq', '/about', '/contact', '/license']) {
     assert.ok(html.includes(`https://oxiverse.com${href}`), `missing footer link ${href}`);
   }
   assert.ok(html.includes('https://docs.oxiverse.com'));
-  // Must not point at routes that return 404.
-  assert.ok(!html.includes('https://oxiverse.com/about'));
-  assert.ok(!html.includes('https://oxiverse.com/contact"'));
+  assert.ok(html.includes('by Oxiverse Systems LLP'));
 });
+test('resultCard opens the tracked affiliate link when present, not the raw merchant URL', () => {
+  const html = resultCard({
+    title: 'Widget',
+    url: 'https://merchant.example/clean/product',
+    affiliate: { url: 'https://track.example/click?u=abc123', disclosed: true },
+  });
+  assert.ok(html.includes('href="https://track.example/click?u=abc123"'), 'must use affiliate URL');
+  assert.ok(!html.includes('https://merchant.example/clean/product'), 'must not leak raw merchant URL as href');
+});
+
+test('resultCard falls back to the clean URL when there is no affiliate link', () => {
+  const plain = resultCard({ title: 'Widget', url: 'https://merchant.example/clean/product' });
+  assert.ok(plain.includes('href="https://merchant.example/clean/product"'));
+  assert.ok(!plain.includes('track.example'));
+
+  const nullAff = resultCard({ title: 'Widget', url: 'https://merchant.example/clean/product', affiliate: null });
+  assert.ok(nullAff.includes('href="https://merchant.example/clean/product"'));
+
+  const emptyAff = resultCard({ title: 'Widget', url: 'https://merchant.example/clean/product', affiliate: { url: '' } });
+  assert.ok(emptyAff.includes('href="https://merchant.example/clean/product"'));
+});
+
+test('vertical cards (image/video/news) also use the affiliate link', () => {
+  const base = { title: 'Item', url: 'https://merchant.example/v/1', affiliate: { url: 'https://track.example/v?u=1' } };
+  assert.ok(imageCard(base).includes('href="https://track.example/v?u=1"'));
+  assert.ok(!imageCard(base).includes('merchant.example/v/1'));
+  assert.ok(videoCard(base).includes('href="https://track.example/v?u=1"'));
+  assert.ok(newsCard(base).includes('href="https://track.example/v?u=1"'));
+  assert.ok(!newsCard(base).includes('merchant.example/v/1'));
+});
+
+test('resultTarget prefers affiliate.url and never returns a non-http scheme', () => {
+  assert.equal(resultTarget({ url: 'https://a.example', affiliate: { url: 'https://b.example/t' } }), 'https://b.example/t');
+  assert.equal(resultTarget({ url: 'https://a.example' }), 'https://a.example');
+  assert.equal(resultTarget({ url: 'https://a.example', affiliate: { url: 'javascript:alert(1)' } }), 'https://a.example');
+  assert.equal(resultTarget({ url: 'not-a-url' }), '');
+  assert.equal(resultTarget(null), '');
+  assert.equal(resultTarget({}), '');
+});
+

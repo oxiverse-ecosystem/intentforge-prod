@@ -148,8 +148,19 @@ export function safeUrl(url) {
   return /^https?:\/\//i.test(s) ? s : '';
 }
 
+/**
+ * Click target for a result. Affiliate/tracked links take precedence when the
+ * gateway supplies one, so the browser never sends the raw merchant URL and
+ * the click is attributable. Falls back to the clean result URL.
+ */
+export function resultTarget(r) {
+  if (!r || typeof r !== 'object') return '';
+  const tracked = r.affiliate && typeof r.affiliate === 'object' ? r.affiliate.url : '';
+  return safeUrl(tracked) || safeUrl(r.url);
+}
+
 export function resultCard(r, query = '') {
-  const url = safeUrl(r.url);
+  const url = resultTarget(r);
   const title = escapeHtml(r.title || domainOf(url) || url);
   const domain = domainOf(url);
   const breadcrumb = urlBreadcrumb(url) || domain;
@@ -224,7 +235,7 @@ function provenanceLine(r) {
 
 export function shoppingCard(r) {
   const data = (r.commerce && r.commerce.data) || {};
-  const url = safeUrl((r.affiliate && r.affiliate.url) || r.url);
+  const url = resultTarget(r);
   const name = escapeHtml(data.name || r.title || domainOf(url));
   const price = formatPrice(data.price, data.currency);
   const img = safeUrl(data.image)
@@ -290,7 +301,7 @@ export function offerComparisons(comps) {
 }
 
 export function imageCard(r) {
-  const url = safeUrl(r.url);
+  const url = resultTarget(r);
   const img = safeUrl(r.thumbnail_url || r.image_url);
   const title = r.title || domainOf(url);
   const domain = domainOf(url);
@@ -308,7 +319,7 @@ export function imageCard(r) {
 }
 
 export function videoCard(r, query = '') {
-  const url = safeUrl(r.url);
+  const url = resultTarget(r);
   const img = safeUrl(r.thumbnail || r.thumbnail_url);
   const domain = domainOf(url);
   const snippetHtml = highlightTerms(cleanSnippet(r.description || ''), query);
@@ -326,7 +337,7 @@ export function videoCard(r, query = '') {
 }
 
 export function newsCard(r, query = '') {
-  const url = safeUrl(r.url);
+  const url = resultTarget(r);
   const domain = domainOf(url);
   const date = formatDate(r.published_at || r.published_date);
   const snippetHtml = highlightTerms(cleanSnippet(r.description || ''), query);
