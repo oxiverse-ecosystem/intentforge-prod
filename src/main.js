@@ -6,10 +6,12 @@ import {
 import {
   resultCard, shoppingCard, offerComparisons, imageCard, videoCard, newsCard,
   spellNotice, intelligenceStrip, skeletonCards, skeletonImageGrid, errorState,
-  emptyState, activeFilterChips, searchDropdownContent,
+  emptyState, activeFilterChips, searchDropdownContent, initResultLinkPreconnect,
 } from './render.js';
 // Goals/auth (incl. supabase-js) loads lazily in init below so search
 // stays interactive without waiting on the auth bundle.
+
+initResultLinkPreconnect(); // warm links on hover/touch as they render
 
 const WEB_LIMIT = 24;
 const VERTICAL_LIMIT = 30;

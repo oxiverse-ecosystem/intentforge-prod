@@ -10,6 +10,7 @@ import {
   imageCard, videoCard, newsCard,
   highlightTerms, cleanSnippet, domainMonogram, urlBreadcrumb, activeFilterChips,
   emptyState, skeletonImageGrid, searchDropdownContent,
+  initResultLinkPreconnect, preconnectTo,
 } from '../src/render.js';
 
 const TODAY = new Date(Date.UTC(2026, 11, 8)); // 2026-12-08
@@ -298,3 +299,60 @@ test('resultTarget prefers affiliate.url and never returns a non-http scheme', (
   assert.equal(resultTarget({}), '');
 });
 
+test('preconnectTo dedupes per origin and refuses non-http schemes', () => {
+  const made = [];
+  const origDoc = globalThis.document;
+  globalThis.document = {
+    head: { appendChild: (el) => made.push(el) },
+    createElement: (tag) => ({ tag, rel: '', href: '', crossOrigin: '' }),
+    addEventListener: () => {},
+  };
+  try {
+    preconnectTo('https://track.vcommission.com/a');
+    preconnectTo('https://track.vcommission.com/b');
+    preconnectTo('http://merchant.example/x');
+    preconnectTo('javascript:alert(1)');
+    preconnectTo('data:text/html,x');
+    preconnectTo('');
+    assert.equal(made.length, 2, 'expected two deduped origins, got ' + made.length);
+    assert.ok(made.every((l) => l.rel === 'preconnect'));
+    assert.ok(made.every((l) => l.crossOrigin === 'anonymous'));
+    assert.deepEqual(made.map((l) => l.href), [
+      'https://track.vcommission.com',
+      'http://merchant.example',
+    ]);
+  } finally {
+    globalThis.document = origDoc;
+  }
+});
+
+test('initResultLinkPreconnect wires delegated hover/touch handlers', () => {
+  const made = [];
+  const listeners = {};
+  class FakeEl {}
+  globalThis.Element = FakeEl;
+  const origDoc = globalThis.document;
+  globalThis.document = {
+    head: { appendChild: (el) => made.push(el) },
+    createElement: (tag) => ({ tag, rel: '', href: '', crossOrigin: '' }),
+    addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
+  };
+  try {
+    initResultLinkPreconnect();
+    assert.ok(listeners.mouseover && listeners.mouseover.length, 'missing mouseover');
+    assert.ok(listeners.touchstart && listeners.touchstart.length, 'missing touchstart');
+
+    const anchor = (href) => {
+      const el = new FakeEl();
+      el.getAttribute = (x) => (x === 'href' ? href : null);
+      el.closest = () => el;
+      return { target: el };
+    };
+    listeners.mouseover.forEach((fn) => fn(anchor('https://merchant.example/p1')));
+    listeners.touchstart.forEach((fn) => fn(anchor('https://merchant.example/p1')));
+    assert.equal(made.length, 1, 'expected one preconnect, got ' + made.length);
+    assert.equal(made[0].href, 'https://merchant.example');
+  } finally {
+    globalThis.document = origDoc;
+  }
+});

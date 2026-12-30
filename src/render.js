@@ -153,6 +153,51 @@ export function safeUrl(url) {
  * gateway supplies one, so the browser never sends the raw merchant URL and
  * the click is attributable. Falls back to the clean result URL.
  */
+/**
+ * Preconnect to a result's destination so the click doesn't pay for DNS/TCP/TLS.
+ * De-duplicated per page and deliberately limited to https http(s) origins —
+ * no javascript:, data:, or other schemes. Safe to call repeatedly; the host
+ * map keeps it to one <link> per origin.
+ */
+const preconnectedOrigins = new Set();
+
+export function preconnectTo(url) {
+  if (typeof document === 'undefined') return;
+  let parsed;
+  try {
+    parsed = new URL(String(url || ''));
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+  const origin = parsed.origin;
+  if (preconnectedOrigins.has(origin)) return;
+  preconnectedOrigins.add(origin);
+
+  const link = document.createElement('link');
+  link.rel = 'preconnect';
+  link.href = origin;
+  // crossorigin because the resulting request is CORS-enabled (cross-origin
+  // window/redirect). Omitting it would make the hint useless for that fetch.
+  link.crossOrigin = 'anonymous';
+  document.head.appendChild(link);
+}
+
+/**
+ * Wire hover/touch preconnect for rendered result links. Call once after the
+ * first render. Delegated, so dynamically inserted cards work without rebinding.
+ * Only https/http origins are preconnected; dedupe keeps the <head> small.
+ */
+export function initResultLinkPreconnect() {
+  if (typeof document === 'undefined') return;
+  const wire = (e) => {
+    const el = e.target instanceof Element ? e.target.closest('a[href]') : null;
+    if (el) preconnectTo(el.getAttribute('href'));
+  };
+  document.addEventListener('mouseover', wire, true);
+  document.addEventListener('touchstart', wire, { passive: true, capture: true });
+}
+
 export function resultTarget(r) {
   if (!r || typeof r !== 'object') return '';
   const tracked = r.affiliate && typeof r.affiliate === 'object' ? r.affiliate.url : '';
