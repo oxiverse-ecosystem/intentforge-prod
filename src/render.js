@@ -200,7 +200,10 @@ export function initResultLinkPreconnect() {
   if (typeof document === 'undefined') return;
   const wire = (e) => {
     const el = e.target instanceof Element ? e.target.closest('a[href]') : null;
-    if (el) preconnectTo(el.getAttribute('href'));
+    if (!el) return;
+    preconnectTo(el.getAttribute('href'));
+    const merchantUrl = el.getAttribute('data-merchant-url');
+    if (merchantUrl) preconnectTo(merchantUrl);
   };
   document.addEventListener('mouseover', wire, true);
   document.addEventListener('touchstart', wire, { passive: true, capture: true });
@@ -246,10 +249,12 @@ export function resultCard(r, query = '') {
     domain ? `<button type="button" class="result-action-btn" data-filter-site="${escapeHtml(domain)}" title="Filter results to ${escapeHtml(domain)}">Only ${escapeHtml(domain)}</button>` : '',
     url ? `<button type="button" class="result-action-btn" data-copy-url="${escapeHtml(url)}" title="Copy result URL">Copy link</button>` : '',
   ].filter(Boolean).join('');
+  preconnectResult(r);
+  const merchantUrl = safeUrl(r.url);
   return `<article class="result-card" tabindex="-1">
     <p class="result-meta result-source-row">${domainMonogram(domain)}${meta} ${sourceBadges(r.sources)}</p>
     ${actions ? `<div class="result-actions">${actions}</div>` : ''}
-    <h3 class="result-title"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a></h3>
+    <h3 class="result-title"><a href="${escapeHtml(url)}"${merchantUrl && merchantUrl !== url ? ` data-merchant-url="${escapeHtml(merchantUrl)}"` : ''} target="_blank" rel="noopener noreferrer">${title}</a></h3>
     ${snippetHtml ? `<p class="result-snippet">${snippetHtml}</p>` : ''}
     ${affiliate}
   </article>`;
@@ -350,8 +355,10 @@ export function shoppingCard(r) {
   const affiliate = hasAffiliate(r)
     ? `<p class="aff-disclosure">Affiliate link${r.affiliate.network ? ` via ${escapeHtml(r.affiliate.network)}` : ''} — we may earn a commission if you buy. Ranking is never influenced by it.</p>`
     : '';
+  preconnectResult(r);
+  const merchantUrl = safeUrl(r.url);
   return `<article class="shop-card">
-    <a class="shop-main" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer sponsored">
+    <a class="shop-main" href="${escapeHtml(url)}"${merchantUrl && merchantUrl !== url ? ` data-merchant-url="${escapeHtml(merchantUrl)}"` : ''} target="_blank" rel="noopener noreferrer sponsored">
       ${img}
       <span class="shop-body">
         <span class="shop-name">${name}</span>
