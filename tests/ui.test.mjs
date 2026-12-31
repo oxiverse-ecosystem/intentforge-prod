@@ -434,3 +434,25 @@ test('shoppingCard falls back to top-level price when commerce.data lacks price'
   const h = shoppingCard(r);
   assert.ok(/2,?249/.test(h) || /2249/.test(h), 'should use top-level price');
 });
+
+test('shopping request pins country=IN so the IN filter fires', async () => {
+  const mod = await import('../src/api.js');
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ results: [], total: 0 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    await mod.shopping('ajio jeans', { limit: 10 }, {});
+    assert.equal(calls.length, 1, 'expected one request');
+    assert.ok(calls[0].includes('/shopping'), `expected /shopping, got ${calls[0]}`);
+    assert.ok(calls[0].includes('country=IN'), `expected country=IN, got ${calls[0]}`);
+    assert.ok(!calls[0].includes('snapshot_id'), 'shopping should not inherit a /search snapshot');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

@@ -376,7 +376,7 @@ async function runSearch({ resetOffset = true } = {}) {
       setLoading(false);
 
       lastLimit = typeof full.limit === 'number' && full.limit > 0 ? full.limit : WEB_LIMIT;
-      if (full.snapshot_id) state.snapshotId = full.snapshot_id;
+      if (full.snapshot_id && state.tab !== 'shopping') state.snapshotId = full.snapshot_id;
       syncUrl(false);
 
       els.notice.innerHTML = spellNotice(full) + intelligenceStrip(full);
