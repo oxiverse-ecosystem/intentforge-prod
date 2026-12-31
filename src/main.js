@@ -357,69 +357,105 @@ async function runSearch({ resetOffset = true } = {}) {
         { signal },
       );
       let fullDone = false;
-      if (state.tab === 'web') {
-        // Progressive rendering: fast local lane first, full results replace it.
-        searchFast(effectiveQ, 10, { signal })
-          .then((fast) => {
-            if (token !== runToken || fullDone) return;
-            const fastResults = Array.isArray(fast.results) ? fast.results : [];
-            if (fastResults.length) {
-              els.results.innerHTML = fastResults.map((r) => resultCard(r, state.q)).join('');
-              setStatus('Showing fast local results — loading full results…');
-            }
-          })
-          .catch(() => { /* full search still in flight; ignore fast-lane failure */ });
-      }
-      const full = await fullPromise;
-      fullDone = true;
-      if (token !== runToken) return;
-      setLoading(false);
-
-      lastLimit = typeof full.limit === 'number' && full.limit > 0 ? full.limit : WEB_LIMIT;
-      if (full.snapshot_id && state.tab !== 'shopping') state.snapshotId = full.snapshot_id;
-      syncUrl(false);
-
-      els.notice.innerHTML = spellNotice(full) + intelligenceStrip(full);
-      const total = typeof full.total === 'number' ? full.total : null;
-      const page = Math.floor((state.offset || 0) / lastLimit) + 1;
-
-      if (state.tab === 'shopping') {
-        // The Shopping tab always uses /shopping; /search's shopping strip is
-        // optional and null for many queries.
-        const shop = await shopping(effectiveQ, {
-          limit: lastLimit,
-          offset: state.offset || 0,
-          snapshotId: state.snapshotId,
-        }, { signal });
-        if (token !== runToken) return;
-        const shopResults = mergeShoppingResults(full.shopping && full.shopping.results, shop.results);
+      const renderShopView = (strip, shop) => {
+        const shopResults = mergeShoppingResults(strip && strip.results, shop && shop.results);
         const comparisons = [
-          ...(Array.isArray(full.shopping && full.shopping.offer_comparisons) ? full.shopping.offer_comparisons : []),
-          ...(Array.isArray(shop.offer_comparisons) ? shop.offer_comparisons : []),
+          ...(Array.isArray(strip && strip.offer_comparisons) ? strip.offer_comparisons : []),
+          ...(Array.isArray(shop && shop.offer_comparisons) ? shop.offer_comparisons : []),
         ];
         if (shopResults.length) {
           els.results.innerHTML = `<div class="shop-grid">${shopResults.map(shoppingCard).join('')}</div>`;
           els.results.insertAdjacentHTML('beforeend', offerComparisons(comparisons));
           setStatus(`Shopping results for “${state.q}” · ${shopResults.length} results`);
         } else {
-          // Empty state only when /shopping itself returns nothing.
+          // Empty state only when both /shopping and /search.shopping return nothing.
           els.results.innerHTML = emptyState(state.q, { hasActiveFilters: hasFilters(state), tab: state.tab });
           setStatus(`No shoppable results for “${state.q}”`);
         }
-      } else {
-        renderShoppingStrip(full.shopping);
-        if (full.results && full.results.length) full.results.forEach(preconnectResult);
-        els.results.innerHTML = (full.results && full.results.length)
-          ? full.results.map((r) => resultCard(r, state.q)).join('')
-          : emptyState(state.q, { hasActiveFilters: hasFilters(state), tab: state.tab });
-        setStatus(total !== null ? `${total} results for “${state.q}” · page ${page}` : `Results for “${state.q}”`);
-        if (hasFilters(state)) {
-          setStatus(`${els.status.textContent} · filters applied${cleanSite(state.site) ? ` (site:${cleanSite(state.site)})` : ''}`);
+      };
+
+      if (state.tab === 'shopping') {
+        let shopRendered = false;
+        const shopPromise = shopping(effectiveQ, {
+          limit: lastLimit || WEB_LIMIT,
+          offset: state.offset || 0,
+          snapshotId: state.snapshotId,
+        }, { signal });
+        shopPromise
+          .then((shop) => {
+            if (token !== runToken || fullDone) return;
+            renderShopView(null, shop);
+            shopRendered = true;
+          })
+          .catch(() => { /* handled via Promise.allSettled below */ });
+
+        const [fullRes, shopRes] = await Promise.allSettled([fullPromise, shopPromise]);
+        fullDone = true;
+        if (token !== runToken) return;
+        setLoading(false);
+
+        const full = fullRes.status === 'fulfilled' ? fullRes.value : null;
+        const shop = shopRes.status === 'fulfilled' ? shopRes.value : null;
+        if (!shop && !(full && full.shopping && Array.isArray(full.shopping.results) && full.shopping.results.length)) {
+          throw (shopRes.status === 'rejected' ? shopRes.reason : fullRes.reason);
         }
+
+        if (full) {
+          lastLimit = typeof full.limit === 'number' && full.limit > 0 ? full.limit : WEB_LIMIT;
+          syncUrl(false);
+          els.notice.innerHTML = spellNotice(full) + intelligenceStrip(full);
+          const total = typeof full.total === 'number' ? full.total : null;
+          const page = Math.floor((state.offset || 0) / lastLimit) + 1;
+          els.pagination.hidden = false;
+          els.prev.disabled = !state.offset;
+          els.next.disabled = !full.has_more;
+          els.pageInfo.textContent = total !== null
+            ? `Page ${page} of ${Math.max(1, Math.ceil(total / lastLimit))}`
+            : `Page ${page}`;
+        }
+
+        const hasStrip = Boolean(full && full.shopping && Array.isArray(full.shopping.results) && full.shopping.results.length);
+        if (!shopRendered || hasStrip) {
+          renderShopView(full && full.shopping, shop);
+        }
+        return;
       }
 
-      // Pagination applies to web in both views; shopping tab paginates the
-      // underlying web search the same way.
+      // Progressive rendering: fast local lane first, full results replace it.
+      searchFast(effectiveQ, 10, { signal })
+        .then((fast) => {
+          if (token !== runToken || fullDone) return;
+          const fastResults = Array.isArray(fast.results) ? fast.results : [];
+          if (fastResults.length) {
+            els.results.innerHTML = fastResults.map((r) => resultCard(r, state.q)).join('');
+            setStatus('Showing fast local results — loading full results…');
+          }
+        })
+        .catch(() => { /* full search still in flight; ignore fast-lane failure */ });
+
+      const full = await fullPromise;
+      fullDone = true;
+      if (token !== runToken) return;
+      setLoading(false);
+
+      lastLimit = typeof full.limit === 'number' && full.limit > 0 ? full.limit : WEB_LIMIT;
+      if (full.snapshot_id) state.snapshotId = full.snapshot_id;
+      syncUrl(false);
+
+      els.notice.innerHTML = spellNotice(full) + intelligenceStrip(full);
+      const total = typeof full.total === 'number' ? full.total : null;
+      const page = Math.floor((state.offset || 0) / lastLimit) + 1;
+
+      renderShoppingStrip(full.shopping);
+      if (full.results && full.results.length) full.results.forEach(preconnectResult);
+      els.results.innerHTML = (full.results && full.results.length)
+        ? full.results.map((r) => resultCard(r, state.q)).join('')
+        : emptyState(state.q, { hasActiveFilters: hasFilters(state), tab: state.tab });
+      setStatus(total !== null ? `${total} results for “${state.q}” · page ${page}` : `Results for “${state.q}”`);
+      if (hasFilters(state)) {
+        setStatus(`${els.status.textContent} · filters applied${cleanSite(state.site) ? ` (site:${cleanSite(state.site)})` : ''}`);
+      }
+
       els.pagination.hidden = false;
       els.prev.disabled = !state.offset;
       els.next.disabled = !full.has_more;
