@@ -435,7 +435,7 @@ test('shoppingCard falls back to top-level price when commerce.data lacks price'
   assert.ok(/2,?249/.test(h) || /2249/.test(h), 'should use top-level price');
 });
 
-test('shopping request pins country=IN so the IN filter fires', async () => {
+test('shopping request omits hardcoded country and does not inherit snapshot_id', async () => {
   const mod = await import('../src/api.js');
   const calls = [];
   const origFetch = globalThis.fetch;
@@ -450,7 +450,7 @@ test('shopping request pins country=IN so the IN filter fires', async () => {
     await mod.shopping('ajio jeans', { limit: 10 }, {});
     assert.equal(calls.length, 1, 'expected one request');
     assert.ok(calls[0].includes('/shopping'), `expected /shopping, got ${calls[0]}`);
-    assert.ok(calls[0].includes('country=IN'), `expected country=IN, got ${calls[0]}`);
+    assert.ok(!calls[0].includes('country='), `shopping should rely on forwarded viewer IP geo, got ${calls[0]}`);
     assert.ok(!calls[0].includes('snapshot_id'), 'shopping should not inherit a /search snapshot');
   } finally {
     globalThis.fetch = origFetch;

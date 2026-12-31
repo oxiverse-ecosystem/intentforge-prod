@@ -103,19 +103,13 @@ export const searchFast = (q, limit = 10, opts) =>
   fetchJson('/search/fast', { q, limit }, opts);
 
 // Shopping tab endpoint. Returns the commercial result set (with commerce,
-// affiliate and offer_comparisons), geo-filtered by the gateway.
-//
-// The gateway resolves geo from the request IP. When the UI sits behind a
-// proxy/CDN edge that isn't in India (or the user's IP isn't), geo can come
-// back as SG/US and the IN shopping filter won't fire — so we pin it with
-// ?country=IN, which the gateway applies before geo_key/cache/SearXNG. Without
-// this, /shopping returns unfiltered foreign-priced rows.
+// affiliate and offer_comparisons), geo-filtered by the gateway from the
+// viewer's IP forwarded by the /api edge proxy.
 export const shopping = (q, { limit = 24, offset = 0, snapshotId } = {}, opts) =>
   fetchJson('/shopping', {
     q,
     limit,
     offset,
-    country: 'IN',
     snapshot_id: snapshotId || undefined,
   }, opts);
 
