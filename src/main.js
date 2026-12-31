@@ -4,7 +4,7 @@ import {
   parseState, toSearchParams, buildEffectiveQuery, cleanSite, hasFilters, TABS,
 } from './state.js';
 import {
-  resultCard, shoppingCard, offerComparisons, imageCard, videoCard, newsCard,
+  resultCard, shoppingCard, mergeShoppingResults, offerComparisons, imageCard, videoCard, newsCard,
   spellNotice, intelligenceStrip, skeletonCards, skeletonImageGrid, errorState,
   emptyState, activeFilterChips, searchDropdownContent, initResultLinkPreconnect, preconnectResult,
 } from './render.js';
@@ -392,10 +392,14 @@ async function runSearch({ resetOffset = true } = {}) {
           snapshotId: state.snapshotId,
         }, { signal });
         if (token !== runToken) return;
-        const shopResults = Array.isArray(shop.results) ? shop.results : [];
+        const shopResults = mergeShoppingResults(full.shopping && full.shopping.results, shop.results);
+        const comparisons = [
+          ...(Array.isArray(full.shopping && full.shopping.offer_comparisons) ? full.shopping.offer_comparisons : []),
+          ...(Array.isArray(shop.offer_comparisons) ? shop.offer_comparisons : []),
+        ];
         if (shopResults.length) {
           els.results.innerHTML = `<div class="shop-grid">${shopResults.map(shoppingCard).join('')}</div>`;
-          els.results.insertAdjacentHTML('beforeend', offerComparisons(shop.offer_comparisons));
+          els.results.insertAdjacentHTML('beforeend', offerComparisons(comparisons));
           setStatus(`Shopping results for “${state.q}” · ${shopResults.length} results`);
         } else {
           // Empty state only when /shopping itself returns nothing.

@@ -306,6 +306,30 @@ function provenanceLine(r) {
   return 'Observation time unknown — verify price on the merchant site';
 }
 
+function hasShoppingPrice(r) {
+  if (!r || typeof r !== 'object') return false;
+  const data = (r.commerce && r.commerce.data) || {};
+  const price = data.price ?? r.price ?? null;
+  const currency = data.currency ?? r.currency ?? null;
+  return Boolean(formatPrice(price, currency));
+}
+
+export function mergeShoppingResults(stripResults, endpointResults) {
+  const seen = new Set();
+  const merged = [];
+  for (const list of [stripResults, endpointResults]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const key = resultOrigin(item) || resultTarget(item);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged.sort((a, b) => Number(hasShoppingPrice(b)) - Number(hasShoppingPrice(a)));
+}
+
 export function shoppingCard(r) {
   // /shopping returns unpriced merchant/web pages with commerce: null (e.g. ajio.com
   // blocks HTML scraping), so fall back to the top-level price/currency the gateway

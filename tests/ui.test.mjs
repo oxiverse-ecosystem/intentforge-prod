@@ -5,7 +5,7 @@ import {
   parseState, toSearchParams, cleanSite, buildEffectiveQuery, hasFilters, defaultState,
 } from '../src/state.js';
 import {
-  escapeHtml, domainOf, formatPrice, resultCard, shoppingCard, resultTarget,
+  escapeHtml, domainOf, formatPrice, resultCard, shoppingCard, mergeShoppingResults, resultTarget,
   offerComparisons, intelligenceStrip, spellNotice,
   imageCard, videoCard, newsCard,
   highlightTerms, cleanSnippet, domainMonogram, urlBreadcrumb, activeFilterChips,
@@ -455,4 +455,20 @@ test('shopping request omits hardcoded country and does not inherit snapshot_id'
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('mergeShoppingResults merges /search.shopping and /shopping, dedupes, and puts priced cards first', () => {
+  const strip = [
+    { title: 'Flipkart iPhone 15', url: 'https://www.flipkart.com/iphone-15', price: 59900, currency: 'INR' },
+  ];
+  const endpoint = [
+    { title: 'Best Buy iPhone 15', url: 'https://www.bestbuy.com/iphone-15' },
+    { title: 'Flipkart iPhone 15 dup', url: 'https://www.flipkart.com/iphone-15' },
+    { title: 'Digit iPhone 15 Pro', url: 'https://www.digit.in/iphone-15', commerce: { data: { price: 134900, currency: 'INR' } } },
+  ];
+  const merged = mergeShoppingResults(strip, endpoint);
+  assert.deepEqual(
+    merged.map((r) => r.url),
+    ['https://www.flipkart.com/iphone-15', 'https://www.digit.in/iphone-15', 'https://www.bestbuy.com/iphone-15'],
+  );
 });
